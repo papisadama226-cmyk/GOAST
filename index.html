@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<title>ReconShield — Audit de surface d'attaque</title>
+<meta name="description" content="Reconnaissance passive et audit de sécurité défensif pour systèmes autorisés." />
+<meta name="theme-color" content="#05070a" />
+<link rel="manifest" href="/manifest.json" />
+<link rel="icon" href="/icons/icon-192.png" />
+<link rel="apple-touch-icon" href="/icons/icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="ReconShield" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+  /* Filet de sécurité : le masquage ne doit JAMAIS dépendre uniquement du
+     chargement réussi du CDN Tailwind (réseaux restreints, previews
+     sandboxées, etc.). Sans cette règle, .hidden ne fait rien si Tailwind
+     n'a pas pu charger, et les écrans (boot/consentement) restent au-dessus
+     de tout, invisibles mais toujours cliquables — page bloquée. */
+  .hidden{ display:none !important; }
+
+  :root{
+    --bg:#05070a;
+    --bg-alt:#080c12;
+    --panel:rgba(13,22,30,.55);
+    --panel-solid:#0a1218;
+    --panel-border:rgba(0,217,255,.16);
+    --blue:#00d9ff;
+    --blue-dim:#0894ac;
+    --green:#39ff88;
+    --green-dim:#1e9b57;
+    --amber:#ffb020;
+    --red:#ff3860;
+    --text:#dcecef;
+    --text-dim:#7d97a0;
+    --text-faint:#4a606a;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+    --display: 'Orbitron', var(--mono);
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    background:
+      radial-gradient(circle at 15% 0%, rgba(0,217,255,.06), transparent 40%),
+      radial-gradient(circle at 85% 100%, rgba(57,255,136,.05), transparent 45%),
+      var(--bg);
+    color:var(--text);
+    font-family:var(--mono);
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+  /* faint grid backdrop, hacker-dashboard texture */
+  body::before{
+    content:"";
+    position:fixed; inset:0;
+    background-image:
+      linear-gradient(rgba(0,217,255,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,217,255,.035) 1px, transparent 1px);
+    background-size:28px 28px;
+    pointer-events:none;
+    z-index:0;
+  }
+  ::selection{ background:var(--green); color:#02110a; }
+  h1,h2,h3,.font-display{ font-family:var(--display); letter-spacing:.03em; }
+  a{color:var(--blue);}
+  button{font-family:var(--mono);}
+  .scrollbar-hide::-webkit-scrollbar{display:none;}
+
+  /* glass panel */
+  .glass{
+    background:var(--panel);
+    border:1px solid var(--panel-border);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+    border-radius:14px;
+  }
+  .glass-tight{ border-radius:10px; }
+
+  /* neon text glow utilities */
+  .glow-blue{ color:var(--blue); text-shadow:0 0 10px rgba(0,217,255,.55); }
+  .glow-green{ color:var(--green); text-shadow:0 0 10px rgba(57,255,136,.5); }
+  .glow-amber{ color:var(--amber); text-shadow:0 0 10px rgba(255,176,32,.45); }
+  .glow-red{ color:var(--red); text-shadow:0 0 10px rgba(255,56,96,.5); }
+
+  .btn{
+    font-family:var(--mono); font-weight:600; font-size:13px;
+    letter-spacing:.04em; text-transform:uppercase;
+    border-radius:10px; padding:12px 18px;
+    border:1px solid var(--panel-border);
+    background:rgba(0,217,255,.06);
+    color:var(--blue);
+    transition:.15s ease;
+    cursor:pointer;
+  }
+  .btn:active{ transform:scale(.97); }
+  .btn-primary{
+    background:linear-gradient(135deg, rgba(0,217,255,.22), rgba(57,255,136,.14));
+    border-color:rgba(57,255,136,.4);
+    color:var(--green);
+  }
+  .btn-ghost{ background:transparent; color:var(--text-dim); border-color:rgba(125,151,160,.25); }
+  .btn-danger{ background:rgba(255,56,96,.08); border-color:rgba(255,56,96,.35); color:var(--red); }
+  .btn:disabled{ opacity:.35; pointer-events:none; }
+
+  input[type=text], input[type=url]{
+    font-family:var(--mono); background:rgba(255,255,255,.03);
+    border:1px solid var(--panel-border); color:var(--text);
+    border-radius:10px; padding:14px 16px; width:100%; font-size:15px;
+    outline:none;
+  }
+  input[type=text]:focus, input[type=url]:focus{ border-color:var(--blue); box-shadow:0 0 0 3px rgba(0,217,255,.12); }
+  input:focus-visible, button:focus-visible, [tabindex]:focus-visible{ outline:2px solid var(--green); outline-offset:2px; }
+
+  /* boot terminal */
+  #boot-screen{
+    position:fixed; inset:0; z-index:100; background:#05070a;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  #boot-log{ font-size:13px; line-height:1.9; color:var(--green); max-width:520px; width:100%; }
+  #boot-log .dim{ color:var(--text-faint); }
+  .caret{ display:inline-block; width:8px; height:14px; background:var(--green); margin-left:2px; animation:blink 1s steps(1) infinite; vertical-align:middle;}
+  @keyframes blink{ 50%{ opacity:0; } }
+
+  /* radar sweep signature element in header */
+  .radar{
+    position:relative; width:34px; height:34px; border-radius:50%;
+    border:1px solid rgba(0,217,255,.4); overflow:hidden; flex-shrink:0;
+    background:radial-gradient(circle, rgba(0,217,255,.08), transparent 70%);
+  }
+  .radar::before{
+    content:""; position:absolute; inset:0;
+    background:conic-gradient(from 0deg, rgba(57,255,136,.9), transparent 30%);
+    animation:spin 2.4s linear infinite;
+    mix-blend-mode:screen;
+  }
+  .radar::after{ content:""; position:absolute; inset:0; border-radius:50%; box-shadow:inset 0 0 8px rgba(0,217,255,.5); }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  /* scanline sweep shown while a scan is running */
+  .scanline-wrap{ position:relative; overflow:hidden; }
+  .scanline{
+    position:absolute; left:0; right:0; height:2px;
+    background:linear-gradient(90deg, transparent, var(--green), var(--blue), transparent);
+    box-shadow:0 0 12px rgba(57,255,136,.8);
+    animation:scan-move 1.6s linear infinite;
+  }
+  @keyframes scan-move{ 0%{ top:0; } 100%{ top:100%; } }
+
+  .view{ display:none; }
+  .view.active{ display:block; animation:fadein .25s ease; }
+  @keyframes fadein{ from{ opacity:0; transform:translateY(4px);} to{opacity:1; transform:translateY(0);} }
+
+  .navbtn{ display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 4px; color:var(--text-faint); font-size:10px; letter-spacing:.03em; text-transform:uppercase; border-radius:10px; flex:1; }
+  .navbtn.active{ color:var(--green); }
+  .navbtn svg{ width:20px; height:20px; }
+
+  .badge{ display:inline-flex; align-items:center; gap:5px; font-size:11px; padding:5px 10px; border-radius:100px; border:1px solid var(--panel-border); background:rgba(255,255,255,.03); color:var(--text-dim); }
+  .row-check{ display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-bottom:1px solid rgba(255,255,255,.05); font-size:13px; }
+  .row-check:last-child{ border-bottom:none; }
+
+  .gauge-ring{ transform:rotate(-90deg); }
+  .gauge-ring circle{ transition:stroke-dashoffset 1s ease; }
+
+  @media (prefers-reduced-motion: reduce){
+    .radar::before, .scanline, .caret{ animation:none !important; }
+  }
+</style>
+</head>
+<body class="min-h-full">
+
+<!-- ================= BOOT SEQUENCE ================= -->
+<div id="boot-screen">
+  <div id="boot-log"></div>
+</div>
+
+<!-- ================= CONSENT / LEGAL GATE ================= -->
+<div id="consent-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-5" style="background:rgba(2,4,6,.9);">
+  <div class="glass w-full max-w-md p-6 relative z-10">
+    <div class="flex items-center gap-3 mb-4">
+      <div class="radar"></div>
+      <h1 class="font-display text-lg glow-green">RECONSHIELD</h1>
+    </div>
+    <p class="text-xs uppercase tracking-widest text-[--text-faint] mb-3" style="color:var(--text-faint)">Avertissement légal &amp; éthique</p>
+    <p class="text-sm leading-relaxed mb-4" style="color:var(--text-dim)">
+      Cet outil est destiné exclusivement à l'apprentissage, aux audits de sécurité défensifs et aux tests réalisés sur des systèmes pour lesquels l'utilisateur dispose d'une autorisation explicite. Toute utilisation sur des systèmes sans autorisation peut être illégale. En continuant, l'utilisateur confirme respecter les lois applicables ainsi que les règles d'éthique en cybersécurité.
+    </p>
+    <label class="flex items-start gap-3 mb-5 text-sm" style="color:var(--text)">
+      <input type="checkbox" id="consent-check" class="mt-1 accent-[--green]" style="accent-color:var(--green); width:18px; height:18px;">
+      <span>J'ai lu, je comprends et j'accepte ces conditions d'utilisation.</span>
+    </label>
+    <button id="consent-enter" class="btn btn-primary w-full" disabled>Entrer dans l'application</button>
+  </div>
+</div>
+
+<!-- ================= APP SHELL ================= -->
+<div id="app" class="hidden relative z-10 max-w-lg mx-auto pb-24">
+
+  <!-- Top bar -->
+  <header class="flex items-center justify-between px-5 py-4 sticky top-0 z-20" style="background:rgba(5,7,10,.85); backdrop-filter:blur(10px); border-bottom:1px solid var(--panel-border);">
+    <div class="flex items-center gap-3">
+      <div class="radar"></div>
+      <div>
+        <div class="font-display text-sm glow-blue leading-none">RECONSHIELD</div>
+        <div class="text-[10px] tracking-widest" style="color:var(--text-faint)">AUDIT · RECON · DÉFENSIF</div>
+      </div>
+    </div>
+    <button id="install-btn" class="btn btn-ghost hidden" style="padding:8px 12px; font-size:11px;">Installer</button>
+  </header>
+
+  <main class="px-5 pt-5">
+
+    <!-- ---------- DASHBOARD ---------- -->
+    <section data-view="dashboard" class="view active">
+      <h2 class="text-base mb-1 glow-green">Tableau de bord</h2>
+      <p class="text-xs mb-5" style="color:var(--text-faint)">Vue d'ensemble de vos analyses locales</p>
+
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="glass p-4">
+          <div class="text-[10px] uppercase tracking-wider" style="color:var(--text-faint)">Analyses totales</div>
+          <div id="stat-total" class="font-display text-2xl mt-1 glow-blue">0</div>
+        </div>
+        <div class="glass p-4">
+          <div class="text-[10px] uppercase tracking-wider" style="color:var(--text-faint)">Score moyen</div>
+          <div id="stat-avg" class="font-display text-2xl mt-1 glow-green">—</div>
+        </div>
+      </div>
+
+      <div class="glass p-4 mb-4">
+        <div class="text-[10px] uppercase tracking-wider mb-3" style="color:var(--text-faint)">Répartition des criticités</div>
+        <div id="crit-bars" class="space-y-2"></div>
+      </div>
+
+      <div class="glass p-4 mb-4">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-[10px] uppercase tracking-wider" style="color:var(--text-faint)">Dernière analyse</div>
+        </div>
+        <div id="last-scan-summary" class="text-sm" style="color:var(--text-dim)">Aucune analyse pour le moment.</div>
+      </div>
+
+      <button data-nav="scanner" class="btn btn-primary w-full">+ Nouvelle analyse</button>
+    </section>
+
+    <!-- ---------- SCANNER ---------- -->
+    <section data-view="scanner" class="view">
+      <h2 class="text-base mb-1 glow-green">Scanner</h2>
+      <p class="text-xs mb-4" style="color:var(--text-faint)">Reconnaissance passive sur une cible autorisée</p>
+
+      <form id="scan-form" class="mb-4">
+        <input type="url" id="scan-url" placeholder="https://exemple-autorise.com" required />
+        <button type="submit" id="scan-submit" class="btn btn-primary w-full mt-3">Lancer l'analyse</button>
+      </form>
+
+      <div id="scan-progress" class="glass scanline-wrap p-4 mb-4 hidden">
+        <div class="scanline"></div>
+        <div id="scan-progress-text" class="text-xs glow-green">Initialisation…</div>
+      </div>
+
+      <div id="scan-error" class="glass p-4 mb-4 hidden" style="border-color:rgba(255,56,96,.4);">
+        <div class="text-sm glow-red" id="scan-error-text"></div>
+      </div>
+
+      <div id="scan-results" class="hidden space-y-3"></div>
+    </section>
+
+    <!-- ---------- HISTORIQUE ---------- -->
+    <section data-view="historique" class="view">
+      <div class="flex items-center justify-between mb-1">
+        <h2 class="text-base glow-green">Historique</h2>
+        <button id="clear-history" class="btn btn-danger" style="padding:6px 10px; font-size:10px;">Vider</button>
+      </div>
+      <p class="text-xs mb-4" style="color:var(--text-faint)">Analyses enregistrées sur cet appareil (IndexedDB)</p>
+      <div id="history-list" class="space-y-2"></div>
+      <div id="history-empty" class="glass p-5 text-center text-sm hidden" style="color:var(--text-faint)">Aucune analyse enregistrée.</div>
+    </section>
+
+    <!-- ---------- RAPPORTS ---------- -->
+    <section data-view="rapports" class="view">
+      <h2 class="text-base mb-1 glow-green">Rapports</h2>
+      <p class="text-xs mb-4" style="color:var(--text-faint)">Exportez vos analyses en TXT ou JSON</p>
+      <div id="reports-list" class="space-y-2"></div>
+      <div id="reports-empty" class="glass p-5 text-center text-sm hidden" style="color:var(--text-faint)">Aucun rapport disponible. Lancez une analyse d'abord.</div>
+    </section>
+
+    <!-- ---------- PARAMÈTRES ---------- -->
+    <section data-view="parametres" class="view">
+      <h2 class="text-base mb-1 glow-green">Paramètres</h2>
+      <p class="text-xs mb-5" style="color:var(--text-faint)">Contrôle des données locales</p>
+
+      <div class="glass p-4 mb-3">
+        <div class="row-check">
+          <span>Conserver l'historique localement</span>
+          <input type="checkbox" id="setting-keep-history" checked style="width:18px;height:18px; accent-color:var(--green);">
+        </div>
+        <div class="row-check">
+          <span>Nombre d'analyses enregistrées</span>
+          <span id="setting-count" style="color:var(--text-faint)">0</span>
+        </div>
+      </div>
+
+      <button id="setting-clear-all" class="btn btn-danger w-full mb-3">Effacer toutes les données locales</button>
+
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-1" style="color:var(--text-faint)">Version</div>
+        <div class="text-sm">ReconShield v1.0.0 — PWA</div>
+      </div>
+    </section>
+
+    <!-- ---------- À PROPOS ---------- -->
+    <section data-view="apropos" class="view">
+      <h2 class="text-base mb-1 glow-green">À propos</h2>
+      <p class="text-xs mb-5" style="color:var(--text-faint)">Mission, portée et cadre éthique</p>
+
+      <div class="glass p-4 mb-3 text-sm leading-relaxed" style="color:var(--text-dim)">
+        ReconShield est un outil de reconnaissance passive et d'audit de sécurité <strong style="color:var(--text)">défensif</strong>. Il analyse uniquement des ressources publiquement accessibles (en-têtes HTTP, certificat TLS, fichiers publics, métadonnées) sans jamais tenter d'exploitation, d'intrusion ou d'accès à du contenu privé.
+      </div>
+      <div class="glass p-4 mb-3 text-sm leading-relaxed" style="color:var(--text-dim)">
+        <strong style="color:var(--green)">Cadre d'usage :</strong> à utiliser exclusivement sur des systèmes pour lesquels vous détenez une autorisation explicite. L'utilisateur reste seul responsable de la légalité de ses analyses.
+      </div>
+      <div class="glass p-4 text-sm leading-relaxed" style="color:var(--text-dim)">
+        <strong style="color:var(--blue)">Stack :</strong> Application installable (PWA), IndexedDB pour le stockage local, fonctions serverless pour l'exécution des vérifications réseau (DNS, TLS, HTTP).
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Bottom navigation -->
+  <nav class="fixed bottom-0 left-0 right-0 z-20 flex px-2 py-1" style="background:rgba(5,7,10,.92); backdrop-filter:blur(10px); border-top:1px solid var(--panel-border); max-width:32rem; margin:0 auto;">
+    <button class="navbtn active" data-nav="dashboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+      Dashboard
+    </button>
+    <button class="navbtn" data-nav="scanner">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.6" y2="16.6"/></svg>
+      Scanner
+    </button>
+    <button class="navbtn" data-nav="historique">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      Historique
+    </button>
+    <button class="navbtn" data-nav="rapports">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l5 5v13H6z"/><path d="M14 3v5h5"/></svg>
+      Rapports
+    </button>
+    <button class="navbtn" data-nav="parametres">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+      Réglages
+    </button>
+  </nav>
+</div>
+
+<script>
+/* =========================================================================
+   RECONSHIELD — Logique applicative (frontend)
+   Tout tient dans ce script unique, chargé par index.html :
+     - Boot sequence (esthétique terminal)
+     - Consentement légal (gate obligatoire, persistant en localStorage)
+     - Routing simple par onglets (sections .view + nav bottom bar)
+     - IndexedDB : stockage local de l'historique des analyses
+     - Scanner : appel à /api/scan, rendu des résultats
+     - Rapports : export TXT / JSON
+     - PWA : enregistrement du service worker + prompt d'installation
+   ========================================================================= */
+
+(() => {
+  "use strict";
+
+  /* ---------------------------------------------------------------------
+   * 1. BOOT SEQUENCE
+   * ------------------------------------------------------------------- */
+  const BOOT_LINES = [
+    "> reconshield --init",
+    "loading kernel modules ......... OK",
+    "mounting local storage (indexeddb) OK",
+    "checking network interface ..... OK",
+    "loading defensive ruleset ...... OK",
+    "> ready."
+  ];
+
+  function runBoot() {
+    const el = document.getElementById("boot-log");
+    let i = 0;
+    function nextLine() {
+      if (i >= BOOT_LINES.length) {
+        setTimeout(finishBoot, 350);
+        return;
+      }
+      const div = document.createElement("div");
+      div.innerHTML = (i === BOOT_LINES.length - 1 ? "<span class='glow-green'>" : "<span class='dim'>") +
+        escapeHtml(BOOT_LINES[i]) + "</span>";
+      el.appendChild(div);
+      i++;
+      setTimeout(nextLine, i === BOOT_LINES.length ? 250 : 220);
+    }
+    const caret = document.createElement("span");
+    caret.className = "caret";
+    el.appendChild(caret);
+    nextLine();
+  }
+
+  function finishBoot() {
+    const boot = document.getElementById("boot-screen");
+    boot.style.transition = "opacity .35s ease";
+    boot.style.opacity = "0";
+    setTimeout(() => {
+      boot.classList.add("hidden");
+      afterBoot();
+    }, 350);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 2. CONSENTEMENT LÉGAL
+   * ------------------------------------------------------------------- */
+  const CONSENT_KEY = "reconshield_consent_v1";
+
+  function afterBoot() {
+    if (localStorage.getItem(CONSENT_KEY) === "1") {
+      showApp();
+    } else {
+      document.getElementById("consent-modal").classList.remove("hidden");
+      document.getElementById("consent-modal").classList.add("flex");
+    }
+  }
+
+  function setupConsent() {
+    const check = document.getElementById("consent-check");
+    const enterBtn = document.getElementById("consent-enter");
+    check.addEventListener("change", () => { enterBtn.disabled = !check.checked; });
+    enterBtn.addEventListener("click", () => {
+      localStorage.setItem(CONSENT_KEY, "1");
+      document.getElementById("consent-modal").classList.add("hidden");
+      showApp();
+    });
+  }
+
+  function showApp() {
+    document.getElementById("app").classList.remove("hidden");
+    refreshDashboard();
+    refreshHistory();
+    refreshReports();
+    refreshSettingsCount();
+  }
+
+  /* ---------------------------------------------------------------------
+   * 3. ROUTING (onglets)
+   * ------------------------------------------------------------------- */
+  function setupNav() {
+    document.querySelectorAll("[data-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => goTo(btn.getAttribute("data-nav")));
+    });
+  }
+
+  function goTo(name) {
+    document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.dataset.view === name));
+    document.querySelectorAll(".navbtn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-nav") === name));
+    if (name === "dashboard") refreshDashboard();
+    if (name === "historique") refreshHistory();
+    if (name === "rapports") refreshReports();
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 4. INDEXEDDB — stockage local de l'historique
+   * ------------------------------------------------------------------- */
+  const DB_NAME = "reconshield_db";
+  const STORE = "scans";
+  let dbPromise = null;
+
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) {
+          const store = db.createObjectStore(STORE, { keyPath: "id" });
+          store.createIndex("timestamp", "timestamp");
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+
+  async function saveScan(report) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put(report);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function getAllScans() {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly");
+      const req = tx.objectStore(STORE).getAll();
+      req.onsuccess = () => resolve((req.result || []).sort((a, b) => b.timestamp - a.timestamp));
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function deleteScan(id) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function clearAllScans() {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 5. SCANNER — appel API + rendu
+   * ------------------------------------------------------------------- */
+  const PROGRESS_STEPS = [
+    "Résolution DNS…",
+    "Analyse du certificat TLS…",
+    "Récupération du document HTML…",
+    "Détection des technologies…",
+    "Analyse des en-têtes de sécurité…",
+    "Calcul du score global…"
+  ];
+
+  function setupScanner() {
+    const form = document.getElementById("scan-form");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = document.getElementById("scan-url").value.trim();
+      if (!url) return;
+      await runScan(url);
+    });
+  }
+
+  let progressTimer = null;
+
+  function startProgressUI() {
+    document.getElementById("scan-error").classList.add("hidden");
+    document.getElementById("scan-results").classList.add("hidden");
+    document.getElementById("scan-results").innerHTML = "";
+    document.getElementById("scan-submit").disabled = true;
+    const box = document.getElementById("scan-progress");
+    const text = document.getElementById("scan-progress-text");
+    box.classList.remove("hidden");
+    let i = 0;
+    text.textContent = PROGRESS_STEPS[0];
+    progressTimer = setInterval(() => {
+      i = (i + 1) % PROGRESS_STEPS.length;
+      text.textContent = PROGRESS_STEPS[i];
+    }, 650);
+  }
+
+  function stopProgressUI() {
+    clearInterval(progressTimer);
+    document.getElementById("scan-progress").classList.add("hidden");
+    document.getElementById("scan-submit").disabled = false;
+  }
+
+  async function runScan(targetUrl) {
+    startProgressUI();
+    try {
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: targetUrl })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || "Échec de l'analyse.");
+      }
+      stopProgressUI();
+      data.id = "scan_" + Date.now();
+      data.timestamp = Date.now();
+      await saveScan(data);
+      renderResults(data);
+      document.getElementById("scan-results").classList.remove("hidden");
+      refreshDashboard();
+    } catch (err) {
+      stopProgressUI();
+      const box = document.getElementById("scan-error");
+      box.classList.remove("hidden");
+      document.getElementById("scan-error-text").textContent =
+        "Erreur : " + (err.message || "impossible de joindre le service d'analyse.") +
+        " Vérifiez l'URL et votre connexion.";
+    }
+  }
+
+  function scoreColor(score) {
+    if (score >= 80) return { cls: "glow-green", color: "var(--green)" };
+    if (score >= 50) return { cls: "glow-amber", color: "var(--amber)" };
+    return { cls: "glow-red", color: "var(--red)" };
+  }
+
+  function critBadge(level) {
+    const map = {
+      info: ["INFO", "var(--blue)"],
+      faible: ["FAIBLE", "var(--green)"],
+      moyen: ["MOYEN", "var(--amber)"],
+      eleve: ["ÉLEVÉ", "var(--red)"]
+    };
+    const [label, color] = map[level] || ["INFO", "var(--blue)"];
+    return `<span class="badge" style="color:${color}; border-color:${color}55;">${label}</span>`;
+  }
+
+  function renderResults(r) {
+    const sc = scoreColor(r.score);
+    const circumference = 2 * Math.PI * 42;
+    const offset = circumference - (r.score / 100) * circumference;
+
+    const headerRows = Object.entries(r.securityHeaders || {}).map(([name, present]) => `
+      <div class="row-check">
+        <span>${escapeHtml(name)}</span>
+        <span style="color:${present ? 'var(--green)' : 'var(--red)'}">${present ? '✓ présent' : '✗ absent'}</span>
+      </div>
+    `).join("");
+
+    const techBadges = (r.technologies || []).length
+      ? r.technologies.map(t => `<span class="badge">${escapeHtml(t)}</span>`).join(" ")
+      : `<span class="text-xs" style="color:var(--text-faint)">Aucune technologie identifiée publiquement.</span>`;
+
+    const filesRows = Object.entries(r.specialFiles || {}).map(([name, present]) => `
+      <div class="row-check">
+        <span>${escapeHtml(name)}</span>
+        <span style="color:${present ? 'var(--green)' : 'var(--text-faint)'}">${present ? '✓ détecté' : '— non trouvé'}</span>
+      </div>
+    `).join("");
+
+    const resources = r.resources || {};
+    const resourceRows = ["scripts", "styles", "images", "fonts"].map(k => `
+      <div class="row-check"><span>${k}</span><span style="color:var(--text-dim)">${(resources[k] || []).length}</span></div>
+    `).join("");
+
+    const tls = r.tls || {};
+    const tlsBlock = tls.valid
+      ? `
+        <div class="row-check"><span>Protocole</span><span style="color:var(--text-dim)">${escapeHtml(tls.protocol || "—")}</span></div>
+        <div class="row-check"><span>Émetteur</span><span style="color:var(--text-dim)">${escapeHtml(tls.issuer || "—")}</span></div>
+        <div class="row-check"><span>Valide jusqu'au</span><span style="color:var(--text-dim)">${escapeHtml(tls.validTo || "—")}</span></div>
+      `
+      : `<div class="text-xs" style="color:var(--text-faint)">Certificat TLS non disponible (HTTP ou hors-ligne).</div>`;
+
+    const recs = (r.recommendations || []).map(rec => `<li class="mb-1.5">${escapeHtml(rec)}</li>`).join("");
+
+    document.getElementById("scan-results").innerHTML = `
+      <div class="glass p-5 text-center">
+        <div class="relative inline-block">
+          <svg width="110" height="110" class="gauge-ring">
+            <circle cx="55" cy="55" r="42" stroke="rgba(255,255,255,.08)" stroke-width="8" fill="none"/>
+            <circle cx="55" cy="55" r="42" stroke="${sc.color}" stroke-width="8" fill="none"
+              stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round"/>
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center">
+            <div class="font-display text-2xl ${sc.cls}">${r.score}</div>
+            <div class="text-[9px] tracking-widest" style="color:var(--text-faint)">SCORE /100</div>
+          </div>
+        </div>
+        <div class="mt-3 text-sm break-all" style="color:var(--text-dim)">${escapeHtml(r.target || "")}</div>
+        <div class="mt-1">${critBadge(r.criticality)}</div>
+      </div>
+
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-2" style="color:var(--text-faint)">Réseau &amp; hébergement</div>
+        <div class="row-check"><span>Adresse IP</span><span style="color:var(--text-dim)">${escapeHtml(r.network?.ip || "—")}</span></div>
+        <div class="row-check"><span>Reverse DNS</span><span style="color:var(--text-dim)">${escapeHtml(r.network?.reverseDns || "—")}</span></div>
+        <div class="row-check"><span>Statut HTTP</span><span style="color:var(--text-dim)">${escapeHtml(String(r.network?.statusCode || "—"))}</span></div>
+        <div class="row-check"><span>Redirection HTTPS</span><span style="color:${r.network?.httpsRedirect ? 'var(--green)' : 'var(--red)'}">${r.network?.httpsRedirect ? '✓ oui' : '✗ non'}</span></div>
+      </div>
+
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-2" style="color:var(--text-faint)">Certificat TLS</div>
+        ${tlsBlock}
+      </div>
+
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-2" style="color:var(--text-faint)">En-têtes de sécurité</div>
+        ${headerRows || '<div class="text-xs" style="color:var(--text-faint)">Aucune donnée.</div>'}
+      </div>
+
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-2" style="color:var(--text-faint)">Technologies détectées</div>
+        <div class="flex flex-wrap gap-2">${techBadges}</div>
+      </div>
+
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-2" style="color:var(--text-faint)">Ressources publiques</div>
+        ${resourceRows}
+      </div>
+
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-2" style="color:var(--text-faint)">Fichiers spéciaux</div>
+        ${filesRows}
+      </div>
+
+      ${recs ? `
+      <div class="glass p-4">
+        <div class="text-[10px] uppercase tracking-wider mb-2" style="color:var(--text-faint)">Recommandations</div>
+        <ul class="text-sm list-disc pl-4" style="color:var(--text-dim)">${recs}</ul>
+      </div>` : ""}
+
+      <div class="flex gap-2">
+        <button class="btn btn-ghost flex-1" onclick="ReconShield.exportTxt('${r.id}')">Exporter TXT</button>
+        <button class="btn btn-ghost flex-1" onclick="ReconShield.exportJson('${r.id}')">Exporter JSON</button>
+      </div>
+    `;
+  }
+
+  /* ---------------------------------------------------------------------
+   * 6. DASHBOARD
+   * ------------------------------------------------------------------- */
+  async function refreshDashboard() {
+    const scans = await getAllScans();
+    document.getElementById("stat-total").textContent = scans.length;
+    if (scans.length) {
+      const avg = Math.round(scans.reduce((a, s) => a + (s.score || 0), 0) / scans.length);
+      document.getElementById("stat-avg").textContent = avg;
+    } else {
+      document.getElementById("stat-avg").textContent = "—";
+    }
+
+    const counts = { info: 0, faible: 0, moyen: 0, eleve: 0 };
+    scans.forEach(s => { if (counts[s.criticality] !== undefined) counts[s.criticality]++; });
+    const total = scans.length || 1;
+    const bars = [
+      ["Élevé", counts.eleve, "var(--red)"],
+      ["Moyen", counts.moyen, "var(--amber)"],
+      ["Faible", counts.faible, "var(--green)"],
+      ["Info", counts.info, "var(--blue)"]
+    ];
+    document.getElementById("crit-bars").innerHTML = bars.map(([label, n, color]) => `
+      <div>
+        <div class="flex justify-between text-xs mb-1" style="color:var(--text-dim)"><span>${label}</span><span>${n}</span></div>
+        <div style="background:rgba(255,255,255,.06); border-radius:6px; height:6px; overflow:hidden;">
+          <div style="width:${(n / total) * 100}%; background:${color}; height:100%;"></div>
+        </div>
+      </div>
+    `).join("");
+
+    const last = scans[0];
+    document.getElementById("last-scan-summary").innerHTML = last
+      ? `<span style="color:var(--text)">${escapeHtml(last.target)}</span><br>
+         <span style="color:var(--text-faint)">${new Date(last.timestamp).toLocaleString("fr-FR")} · score ${last.score}/100</span>`
+      : "Aucune analyse pour le moment.";
+  }
+
+  /* ---------------------------------------------------------------------
+   * 7. HISTORIQUE
+   * ------------------------------------------------------------------- */
+  async function refreshHistory() {
+    const scans = await getAllScans();
+    const list = document.getElementById("history-list");
+    const empty = document.getElementById("history-empty");
+    if (!scans.length) {
+      list.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    list.innerHTML = scans.map(s => `
+      <div class="glass p-4">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-sm truncate" style="color:var(--text)">${escapeHtml(s.target)}</div>
+            <div class="text-xs mt-1" style="color:var(--text-faint)">${new Date(s.timestamp).toLocaleString("fr-FR")}</div>
+          </div>
+          <div class="font-display text-lg ${scoreColor(s.score).cls}">${s.score}</div>
+        </div>
+        <div class="flex gap-2 mt-3">
+          <button class="btn btn-ghost flex-1" style="font-size:11px; padding:8px;" onclick="ReconShield.view('${s.id}')">Consulter</button>
+          <button class="btn btn-danger" style="font-size:11px; padding:8px 12px;" onclick="ReconShield.remove('${s.id}')">Suppr.</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  async function viewScan(id) {
+    const scans = await getAllScans();
+    const s = scans.find(x => x.id === id);
+    if (!s) return;
+    goTo("scanner");
+    document.getElementById("scan-url").value = s.target;
+    renderResults(s);
+    document.getElementById("scan-results").classList.remove("hidden");
+  }
+
+  async function removeScan(id) {
+    await deleteScan(id);
+    refreshHistory();
+    refreshDashboard();
+    refreshReports();
+    refreshSettingsCount();
+  }
+
+  /* ---------------------------------------------------------------------
+   * 8. RAPPORTS — export TXT / JSON
+   * ------------------------------------------------------------------- */
+  async function refreshReports() {
+    const scans = await getAllScans();
+    const list = document.getElementById("reports-list");
+    const empty = document.getElementById("reports-empty");
+    if (!scans.length) {
+      list.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    list.innerHTML = scans.map(s => `
+      <div class="glass p-4 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-sm truncate" style="color:var(--text)">${escapeHtml(s.target)}</div>
+          <div class="text-xs" style="color:var(--text-faint)">${new Date(s.timestamp).toLocaleDateString("fr-FR")} · score ${s.score}</div>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <button class="btn btn-ghost" style="font-size:11px; padding:8px 10px;" onclick="ReconShield.exportTxt('${s.id}')">TXT</button>
+          <button class="btn btn-ghost" style="font-size:11px; padding:8px 10px;" onclick="ReconShield.exportJson('${s.id}')">JSON</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  function buildTxtReport(s) {
+    const lines = [];
+    lines.push("=========================================");
+    lines.push(" RECONSHIELD — RAPPORT D'AUDIT DE SÉCURITÉ");
+    lines.push("=========================================");
+    lines.push("Cible          : " + s.target);
+    lines.push("Date           : " + new Date(s.timestamp).toLocaleString("fr-FR"));
+    lines.push("Score global   : " + s.score + "/100");
+    lines.push("Criticité      : " + s.criticality);
+    lines.push("");
+    lines.push("--- Réseau ---");
+    lines.push("IP             : " + (s.network?.ip || "—"));
+    lines.push("Reverse DNS    : " + (s.network?.reverseDns || "—"));
+    lines.push("Statut HTTP    : " + (s.network?.statusCode || "—"));
+    lines.push("Redirection HTTPS : " + (s.network?.httpsRedirect ? "oui" : "non"));
+    lines.push("");
+    lines.push("--- TLS ---");
+    if (s.tls?.valid) {
+      lines.push("Protocole      : " + s.tls.protocol);
+      lines.push("Émetteur       : " + s.tls.issuer);
+      lines.push("Valide jusqu'au: " + s.tls.validTo);
+    } else {
+      lines.push("Non disponible");
+    }
+    lines.push("");
+    lines.push("--- En-têtes de sécurité ---");
+    Object.entries(s.securityHeaders || {}).forEach(([k, v]) => {
+      lines.push((v ? "[OK]   " : "[ABS]  ") + k);
+    });
+    lines.push("");
+    lines.push("--- Technologies détectées ---");
+    lines.push((s.technologies || []).join(", ") || "aucune");
+    lines.push("");
+    lines.push("--- Fichiers spéciaux ---");
+    Object.entries(s.specialFiles || {}).forEach(([k, v]) => {
+      lines.push((v ? "[OK]   " : "[ABS]  ") + k);
+    });
+    lines.push("");
+    lines.push("--- Recommandations ---");
+    (s.recommendations || []).forEach(r => lines.push("- " + r));
+    lines.push("");
+    lines.push("Rappel éthique : analyse passive sur système autorisé uniquement.");
+    return lines.join("\n");
+  }
+
+  function downloadBlob(content, filename, type) {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function exportTxt(id) {
+    const scans = await getAllScans();
+    const s = scans.find(x => x.id === id);
+    if (!s) return;
+    downloadBlob(buildTxtReport(s), `reconshield_${safeName(s.target)}.txt`, "text/plain");
+  }
+
+  async function exportJson(id) {
+    const scans = await getAllScans();
+    const s = scans.find(x => x.id === id);
+    if (!s) return;
+    downloadBlob(JSON.stringify(s, null, 2), `reconshield_${safeName(s.target)}.json`, "application/json");
+  }
+
+  function safeName(url) {
+    return (url || "cible").replace(/^https?:\/\//, "").replace(/[^a-z0-9.-]/gi, "_").slice(0, 60);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 9. PARAMÈTRES
+   * ------------------------------------------------------------------- */
+  async function refreshSettingsCount() {
+    const scans = await getAllScans();
+    document.getElementById("setting-count").textContent = scans.length;
+  }
+
+  function setupSettings() {
+    document.getElementById("setting-clear-all").addEventListener("click", async () => {
+      if (!confirm("Effacer définitivement toutes les analyses enregistrées sur cet appareil ?")) return;
+      await clearAllScans();
+      refreshDashboard();
+      refreshHistory();
+      refreshReports();
+      refreshSettingsCount();
+    });
+    document.getElementById("clear-history").addEventListener("click", async () => {
+      if (!confirm("Vider tout l'historique ?")) return;
+      await clearAllScans();
+      refreshDashboard();
+      refreshHistory();
+      refreshReports();
+      refreshSettingsCount();
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 10. PWA — service worker + installation
+   * ------------------------------------------------------------------- */
+  function setupPwa() {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    let deferredPrompt = null;
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById("install-btn").classList.remove("hidden");
+    });
+    document.getElementById("install-btn").addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById("install-btn").classList.add("hidden");
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * UTIL
+   * ------------------------------------------------------------------- */
+  function escapeHtml(str) {
+    return String(str ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  /* expose the few functions used via inline onclick handlers */
+  window.ReconShield = { view: viewScan, remove: removeScan, exportTxt, exportJson };
+
+  /* ---------------------------------------------------------------------
+   * BOOTSTRAP
+   * ------------------------------------------------------------------- */
+  document.addEventListener("DOMContentLoaded", () => {
+    setupConsent();
+    setupNav();
+    setupScanner();
+    setupSettings();
+    setupPwa();
+    runBoot();
+  });
+})();
+
+</script>
+</body>
+</html>
